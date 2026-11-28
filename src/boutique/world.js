@@ -25,6 +25,11 @@ const INTRO = {
 };
 const AVATAR_START = new THREE.Vector3(0, 0, 12.2);
 const WALK_RADIUS = 8.1;
+// Cursor targets stay on the shop floor in front of the pedestals, never
+// behind them by the walls.
+const POINTER_RADIUS = PEDESTAL_RADIUS - 1.0;
+// Where the shopper stands to look at a hovered product.
+const BROWSE_DISTANCE = 1.35;
 const MAX_SPEED = 2.1;
 
 const tmpV = new THREE.Vector3();
@@ -609,7 +614,7 @@ export class World {
     this.goalLook.set(p.x + d.x * 2.4, 1.0, p.z + d.z * 2.4);
   }
 
-  setWalkTarget(x, z) {
+  setWalkTarget(x, z, maxRadius = WALK_RADIUS) {
     this.lockHeading = null;
     const target = new THREE.Vector3(x, 0, z);
     // In the hall: stay between its walls, and short of the doors while closed.
@@ -624,7 +629,7 @@ export class World {
       return;
     }
     const radius = Math.hypot(x, z);
-    if (radius > WALK_RADIUS) target.multiplyScalar(WALK_RADIUS / radius);
+    if (radius > maxRadius) target.multiplyScalar(maxRadius / radius);
     this.obstacles.forEach((o) => {
       let dx = target.x - o.x;
       let dz = target.z - o.z;
@@ -887,6 +892,13 @@ export class World {
   }
 
   walkToPointer(event) {
+    // Over a product: step up in front of it instead of onto the floor
+    // under (or behind) the pedestal.
+    const index = this.inside ? this.pick(event) : -1;
+    if (index >= 0) {
+      this.browse(index);
+      return;
+    }
     this.aim(event);
     let hit = this.raycaster.ray.intersectPlane(FLOOR, tmpV3);
     // In the hall, pointing up at the doors (no floor under the cursor) still
@@ -894,7 +906,20 @@ export class World {
     if (!hit && this.mode === 'hall' && this.raycaster.ray.direction.z < 0) hit = tmpV3.set(0, 0, GATE_Z);
     if (!hit) return;
     this.faceHeading = null;
-    this.setWalkTarget(hit.x, hit.z);
+    this.setWalkTarget(hit.x, hit.z, POINTER_RADIUS);
+  }
+
+  /** Walks to a spot facing the pedestal, on the room side of it. */
+  browse(index) {
+    const pedestal = this.pedestals[index];
+    const toCentre = tmpV2.copy(pedestal.position).setY(0).normalize().negate();
+    const stand = pedestal.position.clone().addScaledVector(toCentre, BROWSE_DISTANCE);
+    // Stand a little to the camera's right so the bottle stays in view.
+    const d = this.followDir;
+    stand.x += -d.z * 0.45;
+    stand.z += d.x * 0.45;
+    this.setWalkTarget(stand.x, stand.z);
+    this.faceHeading = Math.atan2(pedestal.position.x - stand.x, pedestal.position.z - stand.z);
   }
 
   updateHover(event) {
