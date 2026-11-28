@@ -2,24 +2,78 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GOLD, GOLD_GLOW, createBottle, createNiche, createPedestal, createSampler, radialTexture } from './objects.js';
+import { createAvatar } from './avatar.js';
 
 const ROOM_RADIUS = 9;
 const ROOM_HEIGHT = 6.4;
 const PEDESTAL_RADIUS = 6.1;
 const EYE = 1.62;
 
-const OVERVIEW = {
-  position: new THREE.Vector3(0, EYE + 0.35, 5.6),
-  look: new THREE.Vector3(0, 1.1, -3),
-};
+// The entrance: a gap in the round wall at +z, a gilded double door and a
+// short carpeted hall behind it where the visit starts.
+const DOOR_GAP = 0.18;
+const GATE_Z = ROOM_RADIUS * Math.cos(DOOR_GAP);
+const HALL_END = 15.6;
+const HALL_HALF_WIDTH = 1.85;
+const DOOR_WIDTH = 1.52;
+const DOOR_HEIGHT = 3.86;
+const HALL_HEIGHT = DOOR_HEIGHT + 0.34;
+
 const INTRO = {
-  position: new THREE.Vector3(0, 5.4, 8.1),
-  look: new THREE.Vector3(0, 0.4, -0.5),
+  position: new THREE.Vector3(0, 1.85, 14.9),
+  look: new THREE.Vector3(0, 1.95, GATE_Z),
 };
+const AVATAR_START = new THREE.Vector3(0, 0, 12.2);
+const ROOM_ENTRY = new THREE.Vector3(0, 0, 6.3);
+const WALK_RADIUS = 8.1;
+const MAX_SPEED = 2.1;
 
 const tmpV = new THREE.Vector3();
 const tmpV2 = new THREE.Vector3();
+const tmpV3 = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
+const FLOOR = new THREE.Plane(UP, 0);
+
+function dampAngle(from, to, k) {
+  const diff = ((((to - from + Math.PI) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) - Math.PI;
+  return from + diff * (1 - Math.exp(-k));
+}
+
+function easeInOut(t) {
+  return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+}
+
+/** Gold-on-black name plate for the door lintel. */
+function signTexture(text) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 168;
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#0b0908';
+  g.fillRect(0, 0, 1024, 168);
+  g.strokeStyle = '#c9a45c';
+  g.lineWidth = 4;
+  g.strokeRect(12, 12, 1000, 144);
+  g.strokeRect(24, 24, 976, 120);
+  const label = String(text || '').toUpperCase();
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  if ('letterSpacing' in g) g.letterSpacing = '14px';
+  let size = 82;
+  do {
+    g.font = `400 ${size}px Georgia, "Times New Roman", serif`;
+    size -= 4;
+  } while (g.measureText(label).width > 900 && size > 30);
+  const gradient = g.createLinearGradient(0, 40, 0, 130);
+  gradient.addColorStop(0, '#fff1c9');
+  gradient.addColorStop(1, '#c9a45c');
+  g.fillStyle = gradient;
+  g.fillText(label, 512, 90);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
 
 export class World {
   constructor(canvas, items, options = {}) {
@@ -29,6 +83,7 @@ export class World {
     this.onHover = options.onHover || (() => {});
     this.onPick = options.onPick || (() => {});
     this.onFrame = options.onFrame || (() => {});
+    this.brand = options.brand || '';
 
     this.mode = 'intro';
     this.focusIndex = -1;
@@ -46,6 +101,18 @@ export class World {
 
     this.pedestals = [];
     this.pickables = [];
+    // Circles the shopper walks around: the ottoman, then one per pedestal.
+    this.obstacles = [{ x: 0, z: 0, r: 1.05 }];
+    this.orbit = 0;
+    this.followDir = new THREE.Vector3(0, 0, -1);
+    this.walkTarget = null;
+    this.faceHeading = null;
+    this.heading = Math.PI;
+    this.speed = 0;
+    this.inside = false;
+    this.enterTime = 0;
+    this.doorOpen = 0;
+    this.doorGoal = 0;
     this.running = false;
     this.visible = true;
     this.clock = new THREE.Clock();
@@ -79,6 +146,8 @@ export class World {
     onProgress(0.25);
 
     this.buildRoom();
+    this.buildEntrance();
+    this.buildAvatar();
     onProgress(0.45);
     this.buildChandelier();
     this.buildPedestals();
@@ -129,19 +198,22 @@ export class World {
     }
 
     const wall = new THREE.Mesh(
-      new THREE.CylinderGeometry(ROOM_RADIUS, ROOM_RADIUS, ROOM_HEIGHT, 128, 1, true),
+      new THREE.CylinderGeometry(ROOM_RADIUS, ROOM_RADIUS, ROOM_HEIGHT, 128, 1, true, DOOR_GAP, Math.PI * 2 - DOOR_GAP * 2),
       new THREE.MeshStandardMaterial({ color: 0x17120f, roughness: 0.82, metalness: 0.05, side: THREE.BackSide })
     );
     wall.position.y = ROOM_HEIGHT / 2;
     scene.add(wall);
 
     // Gold cornice and skirting.
-    [0.12, ROOM_HEIGHT - 0.25].forEach((y) => {
-      const band = new THREE.Mesh(new THREE.TorusGeometry(ROOM_RADIUS - 0.04, 0.035, 8, 200), GOLD_GLOW);
-      band.rotation.x = Math.PI / 2;
+    [0.12, ROOM_HEIGHT - 0.25].forEach((y, i) => {
+      // The skirting stops at the doorway; the cornice runs above the door.
+      const arc = i === 0 ? Math.PI * 2 - DOOR_GAP * 2 : Math.PI * 2;
+      const band = new THREE.Mesh(new THREE.TorusGeometry(ROOM_RADIUS - 0.04, 0.035, 8, 200, arc), GOLD_GLOW);
+      band.rotation.set(Math.PI / 2, 0, Math.PI / 2 + DOOR_GAP);
       band.position.y = y;
       scene.add(band);
     });
+    this.wallMaterial = wall.material;
 
     const ceiling = new THREE.Mesh(
       new THREE.CircleGeometry(ROOM_RADIUS, 96),
@@ -170,6 +242,176 @@ export class World {
     scene.add(seat, seatBase, centreCap);
 
     scene.add(new THREE.HemisphereLight(0xffe6c4, 0x1a120a, 0.35));
+  }
+
+  buildEntrance() {
+    const { scene } = this;
+    const hallLength = HALL_END - GATE_Z;
+    const hallCentre = GATE_Z + hallLength / 2;
+    const hallWall = new THREE.MeshStandardMaterial({ color: 0x1b1511, roughness: 0.8 });
+
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(HALL_HALF_WIDTH * 2, hallLength + 0.3),
+      new THREE.MeshStandardMaterial({ color: 0x15110e, roughness: 0.16, metalness: 0.6 })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(0, 0.002, hallCentre - 0.15);
+    scene.add(floor);
+
+    // Velvet runner with gold edging, continuing a little into the boutique.
+    const runnerLength = hallLength + 2.4;
+    const runnerCentre = hallCentre - 1.2;
+    const carpet = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.3, runnerLength),
+      new THREE.MeshStandardMaterial({ color: 0x4a1715, roughness: 0.95 })
+    );
+    carpet.rotation.x = -Math.PI / 2;
+    carpet.position.set(0, 0.006, runnerCentre);
+    scene.add(carpet);
+    [-0.68, 0.68].forEach((x) => {
+      const edge = new THREE.Mesh(new THREE.PlaneGeometry(0.035, runnerLength), GOLD);
+      edge.rotation.x = -Math.PI / 2;
+      edge.position.set(x, 0.008, runnerCentre);
+      scene.add(edge);
+    });
+
+    [-1, 1].forEach((side) => {
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(0.1, HALL_HEIGHT, hallLength), hallWall);
+      wall.position.set(side * (HALL_HALF_WIDTH + 0.05), HALL_HEIGHT / 2, hallCentre);
+      scene.add(wall);
+      [0.12, HALL_HEIGHT - 0.2].forEach((y) => {
+        const trim = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.05, hallLength), GOLD_GLOW);
+        trim.position.set(side * HALL_HALF_WIDTH, y, hallCentre);
+        scene.add(trim);
+      });
+      [10.4, 12.4, 14.4].forEach((z) => {
+        const pilaster = new THREE.Mesh(new THREE.BoxGeometry(0.04, HALL_HEIGHT - 0.4, 0.05), GOLD);
+        pilaster.position.set(side * (HALL_HALF_WIDTH - 0.02), HALL_HEIGHT / 2, z + 1);
+        const plate = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.42, 0.16), GOLD);
+        plate.position.set(side * (HALL_HALF_WIDTH - 0.02), 2.35, z);
+        const flame = new THREE.Mesh(
+          new THREE.CapsuleGeometry(0.045, 0.16, 4, 12),
+          new THREE.MeshStandardMaterial({ color: 0xfff0d0, emissive: 0xffc878, emissiveIntensity: 3.2 })
+        );
+        flame.position.set(side * (HALL_HALF_WIDTH - 0.1), 2.42, z);
+        scene.add(pilaster, plate, flame);
+      });
+    });
+
+    const ceiling = new THREE.Mesh(
+      new THREE.PlaneGeometry(HALL_HALF_WIDTH * 2, hallLength),
+      new THREE.MeshStandardMaterial({ color: 0x0c0907, roughness: 0.9 })
+    );
+    ceiling.rotation.x = Math.PI / 2;
+    ceiling.position.set(0, HALL_HEIGHT, hallCentre);
+    const endWall = new THREE.Mesh(new THREE.PlaneGeometry(HALL_HALF_WIDTH * 2, HALL_HEIGHT), hallWall);
+    endWall.rotation.y = Math.PI;
+    endWall.position.set(0, HALL_HEIGHT / 2, HALL_END);
+    scene.add(ceiling, endWall);
+
+    [10.6, 13.8].forEach((z) => {
+      const light = new THREE.PointLight(0xffc98a, 7, 7, 1.6);
+      light.position.set(0, HALL_HEIGHT - 0.5, z);
+      scene.add(light);
+    });
+    const gateSpot = new THREE.SpotLight(0xfff0d4, 11, 9, 0.62, 0.7, 1.4);
+    gateSpot.position.set(0, HALL_HEIGHT - 0.1, GATE_Z + 3.2);
+    gateSpot.target.position.set(0, 1.9, GATE_Z);
+    scene.add(gateSpot, gateSpot.target);
+
+    // Gilded frame, name plate and the wall above the doorway.
+    const frame = new THREE.Group();
+    frame.position.z = GATE_Z;
+    [-1, 1].forEach((side) => {
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.24, HALL_HEIGHT, 0.4), GOLD);
+      pillar.position.set(side * (DOOR_WIDTH + 0.17), HALL_HEIGHT / 2, 0);
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.14, 0.5), GOLD);
+      plinth.position.set(side * (DOOR_WIDTH + 0.17), 0.07, 0);
+      frame.add(pillar, plinth);
+    });
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(DOOR_WIDTH * 2 + 0.58, 0.32, 0.4), GOLD);
+    lintel.position.y = DOOR_HEIGHT + 0.16;
+    frame.add(lintel);
+    const signMaterial = new THREE.MeshBasicMaterial({ map: signTexture(this.brand), color: 0xdddddd });
+    [1, -1].forEach((face) => {
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 0.38), signMaterial);
+      sign.position.set(0, DOOR_HEIGHT + 0.16, face * 0.205);
+      if (face < 0) sign.rotation.y = Math.PI;
+      frame.add(sign);
+    });
+    const aboveMaterial = this.wallMaterial.clone();
+    aboveMaterial.side = THREE.FrontSide;
+    const above = new THREE.Mesh(new THREE.BoxGeometry(DOOR_WIDTH * 2 + 0.7, ROOM_HEIGHT - HALL_HEIGHT, 0.12), aboveMaterial);
+    above.position.y = HALL_HEIGHT + (ROOM_HEIGHT - HALL_HEIGHT) / 2;
+    frame.add(above);
+    scene.add(frame);
+
+    // Smoked-glass double doors with gold Art Deco inlays; they swing inward.
+    const glass = new THREE.MeshPhysicalMaterial({
+      color: 0x0d0b0a,
+      metalness: 0.25,
+      roughness: 0.12,
+      clearcoat: 1,
+      clearcoatRoughness: 0.08,
+    });
+    const half = DOOR_WIDTH / 2;
+    this.doors = [-1, 1].map((side) => {
+      const pivot = new THREE.Group();
+      pivot.position.set(side * DOOR_WIDTH, 0, GATE_Z);
+      const leaf = new THREE.Group();
+      leaf.position.x = -side * half;
+      pivot.add(leaf);
+
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(DOOR_WIDTH - 0.02, DOOR_HEIGHT - 0.04, 0.07), glass);
+      panel.position.y = DOOR_HEIGHT / 2;
+      leaf.add(panel);
+      const bar = (w, h, x, y) => {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.1), GOLD);
+        mesh.position.set(x, y, 0);
+        leaf.add(mesh);
+      };
+      bar(DOOR_WIDTH, 0.07, 0, DOOR_HEIGHT - 0.04);
+      bar(DOOR_WIDTH, 0.1, 0, 0.05);
+      bar(0.06, DOOR_HEIGHT, -half + 0.03, DOOR_HEIGHT / 2);
+      bar(0.06, DOOR_HEIGHT, half - 0.03, DOOR_HEIGHT / 2);
+      bar(DOOR_WIDTH - 0.3, 0.025, 0, 1.0);
+      bar(DOOR_WIDTH - 0.3, 0.025, 0, 3.0);
+      bar(0.025, 2.0, 0, 2.0);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.018, 10, 64), GOLD);
+      ring.position.y = 2.0;
+      leaf.add(ring);
+      [0.07, -0.07].forEach((z) => {
+        const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.95, 12), GOLD);
+        handle.position.set(-side * (half - 0.16), 1.55, z);
+        leaf.add(handle);
+      });
+      scene.add(pivot);
+      return { pivot, side };
+    });
+  }
+
+  buildAvatar() {
+    this.avatar = createAvatar();
+    this.avatar.group.position.copy(AVATAR_START);
+    this.avatar.group.rotation.y = this.heading;
+    this.scene.add(this.avatar.group);
+
+    // Pulsing ring on the floor where the shopper is heading.
+    const marker = new THREE.Mesh(
+      new THREE.RingGeometry(0.16, 0.22, 48),
+      new THREE.MeshBasicMaterial({
+        color: 0xf3d18e,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      })
+    );
+    marker.rotation.x = -Math.PI / 2;
+    marker.position.y = 0.012;
+    marker.visible = false;
+    this.marker = marker;
+    this.scene.add(marker);
   }
 
   buildChandelier() {
@@ -269,6 +511,7 @@ export class World {
       pick.userData.index = index;
       scene.add(pick);
       this.pickables.push(pick);
+      this.obstacles.push({ x, z, r: 0.85 });
 
       this.pedestals.push({
         angle,
@@ -312,16 +555,154 @@ export class World {
 
   // --- Camera choreography -------------------------------------------------
 
+  /** Opens the doors and walks the shopper into the boutique. */
   enter() {
-    this.mode = 'overview';
-    this.setGoal(OVERVIEW.position, OVERVIEW.look);
-    if (this.reducedMotion) this.snap();
+    this.mode = 'entering';
+    this.doorGoal = 1;
+    this.enterTime = 0;
+    if (this.reducedMotion) {
+      this.doorOpen = 1;
+      this.avatar.group.position.copy(ROOM_ENTRY);
+      this.inside = true;
+      this.mode = 'explore';
+      this.followGoal(1);
+      this.snap();
+    }
   }
 
+  /** Back to free roaming with the camera behind the shopper. */
   overview() {
-    this.mode = 'overview';
+    this.mode = 'explore';
     this.focusIndex = -1;
-    this.setGoal(OVERVIEW.position, OVERVIEW.look);
+    this.faceHeading = null;
+  }
+
+  /** Places the camera behind the shopper, looking further into the room. */
+  followGoal(dt) {
+    const p = this.avatar.group.position;
+    const dir = tmpV;
+    if (p.z > ROOM_RADIUS - 2 && Math.abs(p.x) < 2.5) dir.set(0, 0, -1);
+    else dir.set(p.x, 0, p.z - (ROOM_RADIUS + 0.5)).normalize();
+    if (this.orbit) dir.applyAxisAngle(UP, this.orbit);
+    this.followDir.lerp(dir, 1 - Math.exp(-dt * 2.2)).normalize();
+
+    const d = this.followDir;
+    const back = this.wide ? 3.7 : 4.5;
+    const height = this.wide ? 2.25 : 2.7;
+    const position = tmpV2.set(p.x - d.x * back, height, p.z - d.z * back);
+    const inHall = Math.abs(position.x) < HALL_HALF_WIDTH - 0.3 && position.z > GATE_Z - 0.5;
+    const radius = Math.hypot(position.x, position.z);
+    if (!inHall && radius > ROOM_RADIUS - 0.5) position.multiplyScalar((ROOM_RADIUS - 0.5) / radius).setY(height);
+    position.z = Math.min(position.z, HALL_END - 0.3);
+    this.goalPos.copy(position);
+    this.goalLook.set(p.x + d.x * 2.4, 1.0, p.z + d.z * 2.4);
+  }
+
+  setWalkTarget(x, z) {
+    const target = new THREE.Vector3(x, 0, z);
+    const radius = Math.hypot(x, z);
+    if (radius > WALK_RADIUS) target.multiplyScalar(WALK_RADIUS / radius);
+    this.obstacles.forEach((o) => {
+      let dx = target.x - o.x;
+      let dz = target.z - o.z;
+      let d = Math.hypot(dx, dz);
+      if (d >= o.r + 0.05) return;
+      if (d < 1e-3) {
+        dx = 0;
+        dz = 1;
+        d = 1;
+      }
+      target.x = o.x + (dx / d) * (o.r + 0.05);
+      target.z = o.z + (dz / d) * (o.r + 0.05);
+    });
+    this.walkTarget = target;
+  }
+
+  updateAvatar(dt) {
+    const p = this.avatar.group.position;
+    const target = this.walkTarget;
+    if (target) {
+      let dx = target.x - p.x;
+      let dz = target.z - p.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 0.06) {
+        this.walkTarget = null;
+      } else {
+        dx /= dist;
+        dz /= dist;
+        // Steer around anything standing on the straight path ahead.
+        if (this.inside) {
+          this.obstacles.forEach((o) => {
+            const cx = o.x - p.x;
+            const cz = o.z - p.z;
+            const along = cx * dx + cz * dz;
+            if (along <= 0 || along > Math.min(dist, 1.6)) return;
+            let px = cx - dx * along;
+            let pz = cz - dz * along;
+            const off = Math.hypot(px, pz);
+            const clear = o.r + 0.25;
+            if (off >= clear) return;
+            if (off < 1e-3) {
+              px = -dz;
+              pz = dx;
+            }
+            const push = ((clear - off) / clear) * 1.6;
+            const len = Math.hypot(px, pz);
+            dx -= (px / len) * push;
+            dz -= (pz / len) * push;
+            const n = Math.hypot(dx, dz);
+            dx /= n;
+            dz /= n;
+          });
+        }
+        const desired = Math.min(MAX_SPEED, dist * 2.8 + 0.2);
+        this.speed += (desired - this.speed) * (1 - Math.exp(-dt * 5));
+        const step = Math.min(this.speed * dt, dist);
+        p.x += dx * step;
+        p.z += dz * step;
+        this.heading = dampAngle(this.heading, Math.atan2(dx, dz), dt * 9);
+      }
+    }
+    if (!this.walkTarget) {
+      this.speed *= Math.exp(-dt * 9);
+      if (this.faceHeading !== null) this.heading = dampAngle(this.heading, this.faceHeading, dt * 6);
+    }
+
+    if (!this.inside && p.z < GATE_Z - 0.6) this.inside = true;
+    if (this.inside) {
+      this.obstacles.forEach((o) => {
+        const dx = p.x - o.x;
+        const dz = p.z - o.z;
+        const d = Math.hypot(dx, dz);
+        if (d < o.r && d > 1e-4) {
+          p.x = o.x + (dx / d) * o.r;
+          p.z = o.z + (dz / d) * o.r;
+        }
+      });
+      const radius = Math.hypot(p.x, p.z);
+      if (radius > WALK_RADIUS) {
+        p.x *= WALK_RADIUS / radius;
+        p.z *= WALK_RADIUS / radius;
+      }
+    }
+
+    this.avatar.group.rotation.y = this.heading;
+    this.avatar.update(dt, this.speed);
+  }
+
+  updateGate(dt) {
+    const k = this.reducedMotion ? 1 : dt / 1.7;
+    this.doorOpen = Math.min(this.doorGoal, this.doorOpen + k);
+    const angle = easeInOut(this.doorOpen) * 1.72;
+    this.doors.forEach(({ pivot, side }) => {
+      pivot.rotation.y = -side * angle;
+    });
+
+    if (this.mode === 'entering') {
+      this.enterTime += dt;
+      if (this.enterTime > 0.75 && !this.walkTarget && !this.inside) this.setWalkTarget(ROOM_ENTRY.x, ROOM_ENTRY.z);
+      if (this.inside && !this.walkTarget) this.mode = 'explore';
+    }
   }
 
   focus(index) {
@@ -341,6 +722,12 @@ export class World {
 
     const forward = tmpV2.copy(look).sub(position).setY(0).normalize();
     const right = new THREE.Vector3().crossVectors(forward, UP).normalize();
+
+    // The shopper walks up beside the pedestal and turns to admire the bottle.
+    const stand = pedestal.position.clone().addScaledVector(right, -1.0).addScaledVector(toCentre, 0.35);
+    this.setWalkTarget(stand.x, stand.z);
+    this.faceHeading = Math.atan2(pedestal.position.x - stand.x, pedestal.position.z - stand.z);
+
     if (this.wide) look.addScaledVector(right, 0.42);
     else look.y -= 0.72;
 
@@ -363,18 +750,14 @@ export class World {
   }
 
   applyCamera(dt) {
-    const ease = this.mode === 'overview' && this.camPos.y > EYE + 1 ? 1.4 : 2.6;
+    const ease = this.mode === 'intro' ? 1.2 : this.mode === 'focus' ? 2.6 : 3.2;
     const k = this.reducedMotion ? 1 : 1 - Math.exp(-dt * ease);
     this.camPos.lerp(this.goalPos, k);
     this.camLook.lerp(this.goalLook, k);
 
-    if (this.mode !== 'overview' || !this.dragging) {
-      const back = 1 - Math.exp(-dt * (this.mode === 'focus' ? 4 : 0.6));
-      if (this.mode === 'focus') {
-        this.yaw += (0 - this.yaw) * back;
-        this.pitch += (0 - this.pitch) * back;
-      }
-    }
+    const back = 1 - Math.exp(-dt * 4);
+    this.yaw += (0 - this.yaw) * back;
+    this.pitch += (0 - this.pitch) * back;
 
     const dir = tmpV.copy(this.camLook).sub(this.camPos);
     const distance = dir.length();
@@ -397,33 +780,36 @@ export class World {
     let lastY = 0;
     let moved = 0;
 
+    const interactive = () => this.mode === 'explore' || this.mode === 'focus';
+
     canvas.addEventListener('pointerdown', (event) => {
-      if (this.mode === 'intro') return;
+      if (!interactive()) return;
       this.dragging = true;
       moved = 0;
       startX = lastX = event.clientX;
-      startY = lastY = event.clientY;
+      startY = event.clientY;
       canvas.setPointerCapture(event.pointerId);
     });
 
     canvas.addEventListener('pointermove', (event) => {
-      if (this.mode === 'intro') return;
+      if (!interactive()) return;
       if (this.dragging) {
         const dx = event.clientX - lastX;
-        const dy = event.clientY - lastY;
         lastX = event.clientX;
-        lastY = event.clientY;
         moved = Math.max(moved, Math.hypot(event.clientX - startX, event.clientY - startY));
+        if (moved < 6) return;
         if (this.mode === 'focus') {
           this.spinVelocity = dx * 0.012;
           this.spin += dx * 0.012;
         } else {
-          this.yaw = THREE.MathUtils.clamp(this.yaw - dx * 0.0042, -1.25, 1.25);
-          this.pitch = THREE.MathUtils.clamp(this.pitch - dy * 0.0032, -0.32, 0.28);
+          // Dragging swings the camera around the shopper.
+          this.orbit -= dx * 0.006;
         }
         return;
       }
       this.updateHover(event);
+      // On desktop the shopper follows the cursor across the floor.
+      if (this.mode === 'explore' && event.pointerType === 'mouse') this.walkToPointer(event);
     });
 
     const end = (event) => {
@@ -432,6 +818,7 @@ export class World {
       if (moved < 6) {
         const index = this.pick(event);
         if (index >= 0) this.onPick(index);
+        else if (this.mode === 'explore') this.walkToPointer(event);
       }
     };
     canvas.addEventListener('pointerup', end);
@@ -441,12 +828,24 @@ export class World {
     canvas.addEventListener('pointerleave', () => this.setHover(-1));
   }
 
-  pick(event) {
+  aim(event) {
     const rect = this.canvas.getBoundingClientRect();
     this.pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
     this.raycaster.setFromCamera(this.pointer, this.camera);
+  }
+
+  pick(event) {
+    this.aim(event);
     const hit = this.raycaster.intersectObjects(this.pickables, false)[0];
     return hit ? hit.object.userData.index : -1;
+  }
+
+  walkToPointer(event) {
+    this.aim(event);
+    const hit = this.raycaster.ray.intersectPlane(FLOOR, tmpV3);
+    if (!hit) return;
+    this.faceHeading = null;
+    this.setWalkTarget(hit.x, hit.z);
   }
 
   updateHover(event) {
@@ -501,7 +900,24 @@ export class World {
   update(dt) {
     const time = this.clock.elapsedTime;
     const motion = this.reducedMotion ? 0.2 : 1;
+    this.updateGate(dt);
+    this.updateAvatar(dt);
+    if (this.mode === 'intro') {
+      this.goalPos.copy(INTRO.position);
+      this.goalPos.x += Math.sin(time * 0.35) * 0.22 * motion;
+      this.goalPos.y += Math.sin(time * 0.5) * 0.05 * motion;
+      this.goalLook.copy(INTRO.look);
+    } else if (this.mode !== 'focus') {
+      this.followGoal(dt);
+    }
     this.applyCamera(dt);
+
+    const showMarker = this.mode === 'explore' && this.walkTarget;
+    this.marker.visible = Boolean(showMarker);
+    if (showMarker) {
+      this.marker.position.set(this.walkTarget.x, 0.012, this.walkTarget.z);
+      this.marker.scale.setScalar(1 + Math.sin(time * 6) * 0.12);
+    }
 
     this.chandelierRings.forEach((ring, i) => {
       ring.rotation.z += dt * 0.08 * (i % 2 ? -1 : 1) * motion;

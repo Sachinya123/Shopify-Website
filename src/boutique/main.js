@@ -76,6 +76,7 @@ function boot(root) {
 
   const world = new World(ui.canvas, items, {
     reducedMotion,
+    brand: config.shopName,
     onPick: (index) => select(index),
     onHover: (index) => {
       labelEls.forEach((label, i) => label.classList.toggle('is-hover', i === index));

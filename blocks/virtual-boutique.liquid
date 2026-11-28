@@ -176,6 +176,7 @@
 
   <script type="application/json" data-boutique-config>
     {
+      "shopName": {{ shop.name | json }},
       "moneyFormat": {{ shop.money_format | json }},
       "cartUrl": {{ routes.cart_url | json }},
       "cartAddUrl": {{ routes.cart_add_url | json }},
