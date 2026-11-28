@@ -11,3 +11,10 @@
 #
 # Ignore templates and sections with a regular expression:
 #   /(templates|sections)/.*\.json/
+
+# Local tooling (not part of the theme)
+package.json
+package-lock.json
+README.md
+AGENTS.md
+LICENSE.md

@@ -1,0 +1,9 @@
+{
+  "name": "maison-aura-theme",
+  "private": true,
+  "description": "Maison Aura custom Shopify theme",
+  "scripts": {
+    "dev": "shopify theme dev --store eaf2ay-bp",
+    "check": "shopify theme check"
+  }
+}

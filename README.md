@@ -35,19 +35,22 @@ templates/   One Liquid file per page type
 | Product tags (`woody`, `floral`, `fresh`, `citrus`, `amber`, `musky`…) | Scent family filters |
 | Variant option `Size` (30ml / 50ml / 100ml) | Size selector |
 
-## Workflow
+## Workflow (local first)
 
-1. Edit theme files here and commit.
-2. Push to `main` on GitHub.
-3. The Shopify GitHub integration (Online Store → Themes → Add theme →
-   Connect from GitHub) syncs `main` to an unpublished theme in the store.
-4. Preview in Shopify, then publish when approved.
+Requires Node.js and [Shopify CLI](https://shopify.dev/docs/api/shopify-cli)
+(`npm install -g @shopify/cli`).
 
-Local live preview (optional) with [Shopify CLI](https://shopify.dev/docs/api/shopify-cli):
+1. Start the local preview: `npm run dev`
+   (first run opens a browser to log in to the Shopify store).
+   Open the `http://127.0.0.1:9292` link it prints; edits reload live.
+2. Check the code: `npm run check` (Theme Check).
+3. Commit, then `git push` to `main` on GitHub.
+4. Optional: the Shopify GitHub integration (Online Store → Themes →
+   Import → Connect from GitHub) syncs `main` to an unpublished theme.
+5. Preview in Shopify, then publish when approved.
 
-```bash
-shopify theme dev --store eaf2ay-bp
-```
+`npm run dev` uses a temporary development theme, so the live store is never
+touched while you work.
 
 ## License
 
