@@ -41,6 +41,7 @@ Requires Node.js and [Shopify CLI](https://shopify.dev/docs/api/shopify-cli)
 (`npm install -g @shopify/cli`).
 
 1. Start the local preview: `npm run dev`
+   (in Windows PowerShell use `npm.cmd run dev` if scripts are blocked)
    (first run opens a browser to log in to the Shopify store).
    Open the `http://127.0.0.1:9292` link it prints; edits reload live.
 2. Check the code: `npm run check` (Theme Check).
