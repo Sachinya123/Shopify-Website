@@ -1,0 +1,10 @@
+{% block 'container', alignment: 'center' %}
+  <div class="home-placeholder">
+    <p class="home-placeholder__eyebrow">{{ 'home.eyebrow' | t }}</p>
+    <h1 class="home-placeholder__title">{{ 'home.title' | t }}</h1>
+    <p class="home-placeholder__text">{{ 'home.text' | t }}</p>
+    <p class="home-placeholder__text">
+      {{ 'home.shop_all' | t | link_to: routes.all_products_collection_url }}
+    </p>
+  </div>
+{% endblock %}

@@ -1,0 +1,139 @@
+/** Homepage placeholder (replaced in the design phase) */
+.home-placeholder {
+  padding: 96px 0;
+  text-align: center;
+}
+
+.home-placeholder__eyebrow {
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  font-size: 0.75rem;
+}
+
+.home-placeholder__title {
+  margin-top: 1rem;
+  font-size: clamp(2rem, 6vw, 4rem);
+  letter-spacing: 0.08em;
+}
+
+.home-placeholder__text {
+  max-width: 50ch;
+  margin: 1.5rem auto 0;
+  line-height: 1.6;
+}
+
+/** Text block */
+.text {
+  text-align: var(--text-align);
+}
+.text--title {
+  font-size: 2rem;
+  font-weight: 700;
+}
+.text--subtitle {
+  font-size: 1.5rem;
+}
+
+/** Collection page */
+.collection-products {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(500px, 1fr));
+}
+
+/** Collections list page */
+.collections {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--collection-card-size), 100%), 1fr));
+  gap: var(--grid-gap);
+}
+.collections--compact {
+  --collection-card-size: 160px;
+}
+.collections--full {
+  --collection-card-size: 280px;
+}
+.collection-card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+
+/** Search page */
+.search-results {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+}
+.search-results .prev,
+.search-results .page,
+.search-results .next {
+  grid-column: 1 / -1;
+}
+
+/** Header */
+header {
+  height: 5rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+header a {
+  position: relative;
+  text-decoration: none;
+  color: var(--color-foreground);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+header a sup {
+  position: absolute;
+  left: 100%;
+  overflow: hidden;
+  max-width: var(--page-margin);
+}
+header svg {
+  width: 2rem;
+}
+header .header__menu,
+header .header__icons {
+  display: flex;
+  gap: 1rem;
+}
+
+/** Footer */
+footer {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 2rem;
+}
+footer a {
+  text-decoration: none;
+  color: var(--color-foreground);
+}
+footer .footer__links,
+footer .footer__payment {
+  display: flex;
+  gap: 1rem;
+}
+
+/** Image snippet */
+.image {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  height: auto;
+}
+
+.image > img {
+  width: 100%;
+  height: auto;
+}
+
+/** Gift card template */
+.template-gift-card main {
+  text-align: center;
+}
+
+.template-gift-card main img {
+  display: unset;
+}
