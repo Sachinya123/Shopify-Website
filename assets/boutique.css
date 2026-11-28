@@ -104,6 +104,66 @@ body:has(.boutique) footer {
     linear-gradient(to top, rgb(7 6 5 / 0.94) 0%, rgb(7 6 5 / 0.72) 34%, rgb(7 6 5 / 0) 62%),
     linear-gradient(to bottom, rgb(7 6 5 / 0.45), transparent 22%);
   transition: opacity 0.8s ease;
+  /* The banner never blocks the canvas: the cursor walks the shopper. */
+  pointer-events: none;
+}
+
+.boutique__gate.is-leaving {
+  opacity: 0;
+}
+
+.boutique__walk-hint {
+  margin-top: 0.3rem;
+  font-size: 0.74rem;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--gold-soft);
+  animation: boutique-breathe 2.4s ease-in-out infinite;
+}
+
+@keyframes boutique-breathe {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+/* Push or pull ----------------------------------------------------------- */
+
+.boutique__door {
+  position: absolute;
+  z-index: 6;
+  left: 50%;
+  bottom: clamp(1.5rem, 9vh, 5rem);
+  transform: translateX(-50%);
+  width: min(26rem, calc(100% - 2rem));
+  display: grid;
+  justify-items: center;
+  gap: 0.7rem;
+  padding: 1.6rem 1.4rem 1.4rem;
+  text-align: center;
+  border: 1px solid rgb(201 164 92 / 0.45);
+  border-radius: 1.2rem;
+  background: linear-gradient(160deg, rgb(28 22 16 / 0.92), rgb(10 8 6 / 0.94));
+  box-shadow: 0 30px 80px rgb(0 0 0 / 0.55), inset 0 1px 0 rgb(255 241 201 / 0.08);
+  backdrop-filter: blur(10px);
+  animation: boutique-fade 0.5s ease both;
+}
+
+.boutique__door-question {
+  font-family: var(--serif);
+  font-size: clamp(1.4rem, 3vw, 1.8rem);
+  color: #f3e6c8;
+}
+
+.boutique__door-actions {
+  display: flex;
+  gap: 0.8rem;
+  margin-top: 0.3rem;
+}
+
+.boutique__door-actions .boutique__enter {
+  margin: 0;
+  padding: 0.9rem 2rem;
 }
 
 .boutique__gate-inner {

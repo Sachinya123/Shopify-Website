@@ -31,17 +31,24 @@
 
   <div class="boutique__vignette" aria-hidden="true"></div>
 
-  {% # Intro gate %}
+  {% # Intro banner: the shopper walks to the doors with the cursor %}
   <div class="boutique__gate" data-gate>
     <div class="boutique__gate-inner">
       <p class="boutique__eyebrow">{{ 'boutique.eyebrow' | t }}</p>
       <h1 class="boutique__logo">{{ shop.name }}</h1>
       <p class="boutique__tagline">{{ 'boutique.tagline' | t }}</p>
       <div class="boutique__progress" aria-hidden="true"><span data-progress></span></div>
-      <button class="boutique__enter" type="button" data-enter disabled>
-        <span data-enter-label>{{ 'boutique.preparing' | t }}</span>
-      </button>
-      <p class="boutique__controls-hint">{{ 'boutique.controls_hint' | t }}</p>
+      <p class="boutique__walk-hint" data-gate-hint>{{ 'boutique.preparing' | t }}</p>
+    </div>
+  </div>
+
+  {% # Asked at the closed doors %}
+  <div class="boutique__door" data-door role="dialog" aria-labelledby="BoutiqueDoorQuestion" hidden>
+    <p class="boutique__eyebrow">{{ 'boutique.door_eyebrow' | t }}</p>
+    <p class="boutique__door-question" id="BoutiqueDoorQuestion">{{ 'boutique.door_question' | t }}</p>
+    <div class="boutique__door-actions">
+      <button class="boutique__enter" type="button" data-door-open="push">{{ 'boutique.push' | t }}</button>
+      <button class="boutique__enter" type="button" data-door-open="pull">{{ 'boutique.pull' | t }}</button>
     </div>
   </div>
 
@@ -182,7 +189,7 @@
       "cartAddUrl": {{ routes.cart_add_url | json }},
       "cartChangeUrl": {{ routes.cart_change_url | json }},
       "strings": {
-        "enter": {{ 'boutique.enter' | t | json }},
+        "walkHint": {{ 'boutique.walk_hint' | t | json }},
         "added": {{ 'boutique.added' | t | json }},
         "addError": {{ 'boutique.add_error' | t | json }},
         "soldOut": {{ 'boutique.sold_out' | t | json }},

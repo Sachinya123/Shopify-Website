@@ -53,8 +53,8 @@ function boot(root) {
     canvas: el(root, '.boutique__canvas'),
     gate: el(root, '[data-gate]'),
     progress: el(root, '[data-progress]'),
-    enter: el(root, '[data-enter]'),
-    enterLabel: el(root, '[data-enter-label]'),
+    gateHint: el(root, '[data-gate-hint]'),
+    door: el(root, '[data-door]'),
     hud: el(root, '[data-hud]'),
     labels: el(root, '[data-labels]'),
     slots: el(root, '[data-slots]'),
@@ -77,6 +77,8 @@ function boot(root) {
   const world = new World(ui.canvas, items, {
     reducedMotion,
     brand: config.shopName,
+    onFirstMove: () => hideBanner(),
+    onDoor: () => askDoor(),
     onPick: (index) => select(index),
     onHover: (index) => {
       labelEls.forEach((label, i) => label.classList.toggle('is-hover', i === index));
@@ -118,7 +120,8 @@ function boot(root) {
   function placeLabels() {
     const focusMode = state.focus >= 0;
     labelEls.forEach((label, index) => {
-      const point = focusMode ? null : world.labelPosition(index, labelPoint);
+      // Labels appear once the shopper is inside, never through the hall walls.
+      const point = focusMode || !world.inside ? null : world.labelPosition(index, labelPoint);
       if (!point) {
         label.style.opacity = '0';
         return;
@@ -371,8 +374,7 @@ function boot(root) {
     .then(() => {
       applyWide();
       world.start();
-      ui.enter.disabled = false;
-      ui.enterLabel.textContent = strings.enter;
+      ui.gateHint.textContent = strings.walkHint;
       root.dataset.state = 'gate';
     })
     .catch((error) => {
@@ -380,13 +382,30 @@ function boot(root) {
       root.dataset.state = 'fallback';
     });
 
-  ui.enter.addEventListener('click', () => {
-    root.dataset.state = 'ready';
-    root.dataset.mode = 'overview';
-    ui.gate.hidden = true;
-    ui.hud.hidden = false;
-    world.enter();
-    root.focus({ preventScroll: true });
+  // The banner fades once the shopper takes the first step.
+  function hideBanner() {
+    ui.gate.classList.add('is-leaving');
+    setTimeout(() => {
+      ui.gate.hidden = true;
+    }, 900);
+  }
+
+  // At the doors the shopper chooses push or pull; then the boutique opens.
+  function askDoor() {
+    ui.door.hidden = false;
+    el(ui.door, '[data-door-open]').focus({ preventScroll: true });
+  }
+
+  ui.door.querySelectorAll('[data-door-open]').forEach((button) => {
+    button.addEventListener('click', () => {
+      ui.door.hidden = true;
+      ui.gate.hidden = true;
+      root.dataset.state = 'ready';
+      root.dataset.mode = 'overview';
+      ui.hud.hidden = false;
+      world.openDoor(button.dataset.doorOpen);
+      root.focus({ preventScroll: true });
+    });
   });
 
   refreshBag();

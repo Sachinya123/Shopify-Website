@@ -24,7 +24,6 @@ const INTRO = {
   look: new THREE.Vector3(0, 1.95, GATE_Z),
 };
 const AVATAR_START = new THREE.Vector3(0, 0, 12.2);
-const ROOM_ENTRY = new THREE.Vector3(0, 0, 6.3);
 const WALK_RADIUS = 8.1;
 const MAX_SPEED = 2.1;
 
@@ -84,8 +83,11 @@ export class World {
     this.onPick = options.onPick || (() => {});
     this.onFrame = options.onFrame || (() => {});
     this.brand = options.brand || '';
+    this.onDoor = options.onDoor || (() => {});
+    this.onFirstMove = options.onFirstMove || (() => {});
 
-    this.mode = 'intro';
+    // hall → door (asking push/pull) → explore ⇄ focus
+    this.mode = 'hall';
     this.focusIndex = -1;
     this.hoverIndex = -1;
     this.wide = true;
@@ -110,7 +112,10 @@ export class World {
     this.heading = Math.PI;
     this.speed = 0;
     this.inside = false;
-    this.enterTime = 0;
+    this.moved = false;
+    this.lockHeading = null;
+    this.doorKind = 'push';
+    this.doorDelay = 0;
     this.doorOpen = 0;
     this.doorGoal = 0;
     this.running = false;
@@ -156,6 +161,8 @@ export class World {
     onProgress(0.75);
 
     this.resize();
+    this.followGoal(1);
+    this.snap();
     this.applyCamera(0);
     if (renderer.compileAsync) await renderer.compileAsync(scene, camera);
     onProgress(1);
@@ -555,19 +562,23 @@ export class World {
 
   // --- Camera choreography -------------------------------------------------
 
-  /** Opens the doors and walks the shopper into the boutique. */
-  enter() {
-    this.mode = 'entering';
+  /**
+   * Opens the doors the way the shopper chose. "push" swings them into the
+   * boutique; "pull" swings them toward the shopper, who first steps back.
+   */
+  openDoor(kind) {
+    this.doorKind = kind === 'pull' ? 'pull' : 'push';
     this.doorGoal = 1;
-    this.enterTime = 0;
-    if (this.reducedMotion) {
-      this.doorOpen = 1;
-      this.avatar.group.position.copy(ROOM_ENTRY);
-      this.inside = true;
-      this.mode = 'explore';
-      this.followGoal(1);
-      this.snap();
+    this.mode = 'explore';
+    if (this.doorKind === 'pull') {
+      const p = this.avatar.group.position;
+      this.walkTarget = new THREE.Vector3(p.x, 0, GATE_Z + 1.95);
+      this.lockHeading = Math.PI;
+      this.doorDelay = 0.45;
+    } else {
+      this.doorDelay = 0;
     }
+    if (this.reducedMotion) this.doorOpen = 1;
   }
 
   /** Back to free roaming with the camera behind the shopper. */
@@ -599,7 +610,19 @@ export class World {
   }
 
   setWalkTarget(x, z) {
+    this.lockHeading = null;
     const target = new THREE.Vector3(x, 0, z);
+    // In the hall: stay between its walls, and short of the doors while closed.
+    if (!this.inside && (this.doorGoal === 0 || z > GATE_Z - 0.3)) {
+      target.x = THREE.MathUtils.clamp(x, -1.3, 1.3);
+      target.z = THREE.MathUtils.clamp(z, this.doorGoal === 0 ? GATE_Z + 0.9 : GATE_Z - 0.3, HALL_END - 0.8);
+      this.walkTarget = target;
+      if (!this.moved) {
+        this.moved = true;
+        this.onFirstMove();
+      }
+      return;
+    }
     const radius = Math.hypot(x, z);
     if (radius > WALK_RADIUS) target.multiplyScalar(WALK_RADIUS / radius);
     this.obstacles.forEach((o) => {
@@ -620,13 +643,18 @@ export class World {
 
   updateAvatar(dt) {
     const p = this.avatar.group.position;
-    const target = this.walkTarget;
+    let target = this.walkTarget;
+    // From the hall, head for the doorway first, then on to the real target.
+    if (target && !this.inside && target.z < GATE_Z - 0.3) {
+      target = Math.abs(p.x) > 0.5 && p.z > GATE_Z + 0.4 ? tmpV3.set(0, 0, GATE_Z + 0.2) : tmpV3.set(0, 0, GATE_Z - 1.0);
+      if (p.z < GATE_Z + 0.5) target.x = THREE.MathUtils.clamp(this.walkTarget.x, -0.6, 0.6);
+    }
     if (target) {
       let dx = target.x - p.x;
       let dz = target.z - p.z;
       const dist = Math.hypot(dx, dz);
       if (dist < 0.06) {
-        this.walkTarget = null;
+        if (target === this.walkTarget) this.walkTarget = null;
       } else {
         dx /= dist;
         dz /= dist;
@@ -660,16 +688,23 @@ export class World {
         const step = Math.min(this.speed * dt, dist);
         p.x += dx * step;
         p.z += dz * step;
-        this.heading = dampAngle(this.heading, Math.atan2(dx, dz), dt * 9);
+        const facing = this.lockHeading !== null ? this.lockHeading : Math.atan2(dx, dz);
+        this.heading = dampAngle(this.heading, facing, dt * 9);
       }
     }
     if (!this.walkTarget) {
       this.speed *= Math.exp(-dt * 9);
-      if (this.faceHeading !== null) this.heading = dampAngle(this.heading, this.faceHeading, dt * 6);
+      const facing = this.lockHeading !== null ? this.lockHeading : this.faceHeading;
+      if (facing !== null) this.heading = dampAngle(this.heading, facing, dt * 6);
     }
 
     if (!this.inside && p.z < GATE_Z - 0.6) this.inside = true;
-    if (this.inside) {
+    if (!this.inside) {
+      p.x = THREE.MathUtils.clamp(p.x, -1.4, 1.4);
+      p.z = Math.min(p.z, HALL_END - 0.6);
+      if (this.doorOpen < 0.6) p.z = Math.max(p.z, GATE_Z + 0.7);
+      else if (p.z < GATE_Z + 0.4) p.x = THREE.MathUtils.clamp(p.x, -1.0, 1.0);
+    } else {
       this.obstacles.forEach((o) => {
         const dx = p.x - o.x;
         const dz = p.z - o.z;
@@ -691,17 +726,27 @@ export class World {
   }
 
   updateGate(dt) {
-    const k = this.reducedMotion ? 1 : dt / 1.7;
-    this.doorOpen = Math.min(this.doorGoal, this.doorOpen + k);
-    const angle = easeInOut(this.doorOpen) * 1.72;
+    if (this.doorGoal > 0 && this.doorDelay > 0) {
+      this.doorDelay -= dt;
+    } else {
+      const k = this.reducedMotion ? 1 : dt / 1.7;
+      this.doorOpen = Math.min(this.doorGoal, this.doorOpen + k);
+    }
+    const angle = easeInOut(this.doorOpen) * (this.doorKind === 'pull' ? 1.55 : 1.72);
+    const sign = this.doorKind === 'pull' ? 1 : -1;
     this.doors.forEach(({ pivot, side }) => {
-      pivot.rotation.y = -side * angle;
+      pivot.rotation.y = sign * side * angle;
     });
 
-    if (this.mode === 'entering') {
-      this.enterTime += dt;
-      if (this.enterTime > 0.75 && !this.walkTarget && !this.inside) this.setWalkTarget(ROOM_ENTRY.x, ROOM_ENTRY.z);
-      if (this.inside && !this.walkTarget) this.mode = 'explore';
+    // Reaching the closed doors stops the shopper and asks push or pull.
+    const p = this.avatar.group.position;
+    if (this.mode === 'hall' && p.z < GATE_Z + 2.1) {
+      this.mode = 'door';
+      // Take the last steps up to the doors, then face them.
+      this.walkTarget = new THREE.Vector3(THREE.MathUtils.clamp(p.x, -0.5, 0.5), 0, GATE_Z + 1.15);
+      this.lockHeading = null;
+      this.faceHeading = Math.PI;
+      this.onDoor();
     }
   }
 
@@ -750,7 +795,7 @@ export class World {
   }
 
   applyCamera(dt) {
-    const ease = this.mode === 'intro' ? 1.2 : this.mode === 'focus' ? 2.6 : 3.2;
+    const ease = this.mode === 'focus' ? 2.6 : 3.2;
     const k = this.reducedMotion ? 1 : 1 - Math.exp(-dt * ease);
     this.camPos.lerp(this.goalPos, k);
     this.camLook.lerp(this.goalLook, k);
@@ -780,7 +825,8 @@ export class World {
     let lastY = 0;
     let moved = 0;
 
-    const interactive = () => this.mode === 'explore' || this.mode === 'focus';
+    const interactive = () => this.mode === 'hall' || this.mode === 'explore' || this.mode === 'focus';
+    const walking = () => this.mode === 'hall' || this.mode === 'explore';
 
     canvas.addEventListener('pointerdown', (event) => {
       if (!interactive()) return;
@@ -809,16 +855,16 @@ export class World {
       }
       this.updateHover(event);
       // On desktop the shopper follows the cursor across the floor.
-      if (this.mode === 'explore' && event.pointerType === 'mouse') this.walkToPointer(event);
+      if (walking() && event.pointerType === 'mouse') this.walkToPointer(event);
     });
 
     const end = (event) => {
       if (!this.dragging) return;
       this.dragging = false;
       if (moved < 6) {
-        const index = this.pick(event);
+        const index = this.inside ? this.pick(event) : -1;
         if (index >= 0) this.onPick(index);
-        else if (this.mode === 'explore') this.walkToPointer(event);
+        else if (walking()) this.walkToPointer(event);
       }
     };
     canvas.addEventListener('pointerup', end);
@@ -842,7 +888,10 @@ export class World {
 
   walkToPointer(event) {
     this.aim(event);
-    const hit = this.raycaster.ray.intersectPlane(FLOOR, tmpV3);
+    let hit = this.raycaster.ray.intersectPlane(FLOOR, tmpV3);
+    // In the hall, pointing up at the doors (no floor under the cursor) still
+    // means "walk to the doors".
+    if (!hit && this.mode === 'hall' && this.raycaster.ray.direction.z < 0) hit = tmpV3.set(0, 0, GATE_Z);
     if (!hit) return;
     this.faceHeading = null;
     this.setWalkTarget(hit.x, hit.z);
@@ -850,7 +899,7 @@ export class World {
 
   updateHover(event) {
     if (event.pointerType === 'touch') return;
-    this.setHover(this.pick(event));
+    this.setHover(this.inside ? this.pick(event) : -1);
   }
 
   setHover(index) {
@@ -902,17 +951,10 @@ export class World {
     const motion = this.reducedMotion ? 0.2 : 1;
     this.updateGate(dt);
     this.updateAvatar(dt);
-    if (this.mode === 'intro') {
-      this.goalPos.copy(INTRO.position);
-      this.goalPos.x += Math.sin(time * 0.35) * 0.22 * motion;
-      this.goalPos.y += Math.sin(time * 0.5) * 0.05 * motion;
-      this.goalLook.copy(INTRO.look);
-    } else if (this.mode !== 'focus') {
-      this.followGoal(dt);
-    }
+    if (this.mode !== 'focus') this.followGoal(dt);
     this.applyCamera(dt);
 
-    const showMarker = this.mode === 'explore' && this.walkTarget;
+    const showMarker = (this.mode === 'explore' || this.mode === 'hall') && this.walkTarget;
     this.marker.visible = Boolean(showMarker);
     if (showMarker) {
       this.marker.position.set(this.walkTarget.x, 0.012, this.walkTarget.z);
