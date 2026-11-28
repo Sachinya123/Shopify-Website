@@ -18,3 +18,5 @@ package-lock.json
 README.md
 AGENTS.md
 LICENSE.md
+src/
+node_modules/

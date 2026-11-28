@@ -4,6 +4,12 @@
   "description": "Maison Aura custom Shopify theme",
   "scripts": {
     "dev": "shopify theme dev --store eaf2ay-bp",
-    "check": "shopify theme check"
+    "check": "shopify theme check",
+    "build": "esbuild src/boutique/main.js --bundle --minify --format=esm --target=es2020 --legal-comments=eof --outfile=assets/boutique.js",
+    "watch": "esbuild src/boutique/main.js --bundle --format=esm --target=es2020 --sourcemap=inline --outfile=assets/boutique.js --watch"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "three": "^0.187.0"
   }
 }

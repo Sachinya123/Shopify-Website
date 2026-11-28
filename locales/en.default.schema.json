@@ -29,7 +29,8 @@
     "settings": "Settings",
     "sidebar": "Sidebar",
     "theme": "Theme",
-    "typography": "Typography"
+    "typography": "Typography",
+    "virtual_boutique": "Virtual boutique"
   },
   "labels": {
     "alignment": "Alignment",
@@ -44,7 +45,8 @@
     "padding": "Padding",
     "page_margin": "Page margin",
     "page_width": "Page width",
-    "show_payment_icons": "Show payment icons"
+    "show_payment_icons": "Show payment icons",
+    "collection": "Collection"
   },
   "options": {
     "alignment": {

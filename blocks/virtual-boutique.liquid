@@ -1,0 +1,243 @@
+{% doc %}
+  Renders the Maison Aura virtual boutique: an interactive 3D store where
+  shoppers glide between perfume pedestals, inspect each bottle, pick a size
+  and add it to the bag without leaving the scene. Product data comes from the
+  chosen collection (all products when none is set), including the notes,
+  longevity and sillage metafields. A plain product grid is rendered as the
+  fallback for browsers without WebGL.
+
+  Self-contained: callers must leave the body empty.
+
+  @example
+  {% block 'virtual-boutique' %}{% endblock %}
+{% enddoc %}
+
+{%- liquid
+  assign source = block.settings.collection
+  if source == blank
+    assign source = collections.all
+  endif
+-%}
+
+{{ 'boutique.css' | asset_url | stylesheet_tag }}
+
+<div
+  class="boutique full-width"
+  data-boutique
+  data-state="loading"
+  {{ block.shopify_attributes }}
+>
+  <canvas class="boutique__canvas" aria-label="{{ 'boutique.canvas_label' | t }}"></canvas>
+
+  <div class="boutique__vignette" aria-hidden="true"></div>
+
+  {% # Intro gate %}
+  <div class="boutique__gate" data-gate>
+    <div class="boutique__gate-inner">
+      <p class="boutique__eyebrow">{{ 'boutique.eyebrow' | t }}</p>
+      <h1 class="boutique__logo">{{ shop.name }}</h1>
+      <p class="boutique__tagline">{{ 'boutique.tagline' | t }}</p>
+      <div class="boutique__progress" aria-hidden="true"><span data-progress></span></div>
+      <button class="boutique__enter" type="button" data-enter disabled>
+        <span data-enter-label>{{ 'boutique.preparing' | t }}</span>
+      </button>
+      <p class="boutique__controls-hint">{{ 'boutique.controls_hint' | t }}</p>
+    </div>
+  </div>
+
+  {% # Heads-up display %}
+  <div class="boutique__hud" data-hud hidden>
+    <div class="boutique__topbar">
+      <p class="boutique__brand">
+        <span>{{ shop.name }}</span>
+        <small>{{ 'boutique.virtual_boutique' | t }}</small>
+      </p>
+      <div class="boutique__topbar-actions">
+        <button class="boutique__chip" type="button" data-overview>{{ 'boutique.overview' | t }}</button>
+        <button class="boutique__chip boutique__chip--bag" type="button" data-bag-open>
+          {{ 'boutique.bag' | t }}
+          <span class="boutique__bag-count" data-bag-count>{{ cart.item_count }}</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="boutique__labels" data-labels aria-hidden="true"></div>
+
+    <nav class="boutique__hotbar" aria-label="{{ 'boutique.collection_label' | t }}">
+      <button class="boutique__arrow" type="button" data-prev aria-label="{{ 'boutique.previous' | t }}">&#8592;</button>
+      <ol class="boutique__slots" data-slots></ol>
+      <button class="boutique__arrow" type="button" data-next aria-label="{{ 'boutique.next' | t }}">&#8594;</button>
+    </nav>
+
+    <p class="boutique__hint" data-hint>{{ 'boutique.hint_overview' | t }}</p>
+  </div>
+
+  {% # Product panel %}
+  <aside
+    class="boutique__panel"
+    data-panel
+    aria-live="polite"
+    aria-label="{{ 'boutique.product_details' | t }}"
+    hidden
+  >
+    <button class="boutique__close" type="button" data-panel-close aria-label="{{ 'boutique.close' | t }}">
+      &#215;
+    </button>
+    <p class="boutique__eyebrow" data-p-family></p>
+    <h2 class="boutique__p-title" data-p-title></h2>
+    <p class="boutique__p-type" data-p-type></p>
+    <p class="boutique__p-price">
+      <span data-p-price></span>
+      <s data-p-compare></s>
+    </p>
+
+    <div class="boutique__notes" data-p-notes>
+      <div class="boutique__note">
+        <span>{{ 'boutique.top_notes' | t }}</span>
+        <p data-p-top></p>
+      </div>
+      <div class="boutique__note">
+        <span>{{ 'boutique.heart_notes' | t }}</span>
+        <p data-p-heart></p>
+      </div>
+      <div class="boutique__note">
+        <span>{{ 'boutique.base_notes' | t }}</span>
+        <p data-p-base></p>
+      </div>
+    </div>
+
+    <div class="boutique__meters" data-p-meters>
+      <div class="boutique__meter">
+        <span>{{ 'boutique.longevity' | t }}</span>
+        <div data-p-longevity></div>
+      </div>
+      <div class="boutique__meter">
+        <span>{{ 'boutique.sillage' | t }}</span>
+        <div data-p-sillage></div>
+      </div>
+    </div>
+
+    <fieldset class="boutique__sizes" data-p-sizes-wrap>
+      <legend>{{ 'boutique.size' | t }}</legend>
+      <div data-p-sizes></div>
+    </fieldset>
+
+    <button class="boutique__add" type="button" data-add>{{ 'boutique.add_to_bag' | t }}</button>
+    <a class="boutique__details" href="#" data-p-link>{{ 'boutique.view_details' | t }}</a>
+  </aside>
+
+  {% # Bag drawer %}
+  <aside class="boutique__bag" data-bag aria-label="{{ 'boutique.bag' | t }}" hidden>
+    <div class="boutique__bag-head">
+      <h2>{{ 'boutique.your_bag' | t }}</h2>
+      <button class="boutique__close" type="button" data-bag-close aria-label="{{ 'boutique.close' | t }}">
+        &#215;
+      </button>
+    </div>
+    <ul class="boutique__bag-items" data-bag-items></ul>
+    <p class="boutique__bag-empty" data-bag-empty>{{ 'boutique.bag_empty' | t }}</p>
+    <div class="boutique__bag-foot">
+      <p class="boutique__bag-total">
+        <span>{{ 'boutique.subtotal' | t }}</span>
+        <strong data-bag-total></strong>
+      </p>
+      <form action="{{ routes.cart_url }}" method="post">
+        <button class="boutique__add" type="submit" name="checkout" data-checkout>
+          {{ 'boutique.checkout' | t }}
+        </button>
+      </form>
+      <a class="boutique__details" href="{{ routes.cart_url }}">{{ 'boutique.view_bag' | t }}</a>
+    </div>
+  </aside>
+
+  <p class="boutique__toast" data-toast role="status" hidden></p>
+
+  {% # Fallback grid for browsers without WebGL (also readable by search engines) %}
+  <div class="boutique__fallback" data-fallback>
+    <h2>{{ 'boutique.collection_label' | t }}</h2>
+    <ul>
+      {% for product in source.products limit: 12 %}
+        <li>
+          <a href="{{ product.url }}">
+            {% if product.featured_image %}
+              {{
+                product.featured_image
+                | image_url: width: 400
+                | image_tag: loading: 'lazy', alt: product.title, width: 400
+              }}
+            {% endif %}
+            <span>{{ product.title }}</span>
+            <span>{{ product.price | money }}</span>
+          </a>
+        </li>
+      {% endfor %}
+    </ul>
+  </div>
+
+  <script type="application/json" data-boutique-config>
+    {
+      "moneyFormat": {{ shop.money_format | json }},
+      "cartUrl": {{ routes.cart_url | json }},
+      "cartAddUrl": {{ routes.cart_add_url | json }},
+      "cartChangeUrl": {{ routes.cart_change_url | json }},
+      "strings": {
+        "enter": {{ 'boutique.enter' | t | json }},
+        "added": {{ 'boutique.added' | t | json }},
+        "addError": {{ 'boutique.add_error' | t | json }},
+        "soldOut": {{ 'boutique.sold_out' | t | json }},
+        "addToBag": {{ 'boutique.add_to_bag' | t | json }},
+        "adding": {{ 'boutique.adding' | t | json }},
+        "hintOverview": {{ 'boutique.hint_overview' | t | json }},
+        "hintFocus": {{ 'boutique.hint_focus' | t | json }},
+        "quantity": {{ 'boutique.quantity' | t | json }},
+        "remove": {{ 'boutique.remove' | t | json }}
+      },
+      "products": [
+        {%- for product in source.products limit: 12 -%}
+          {%- unless forloop.first -%},{%- endunless -%}
+          {
+            "id": {{ product.id }},
+            "handle": {{ product.handle | json }},
+            "title": {{ product.title | json }},
+            "url": {{ product.url | json }},
+            "type": {{ product.type | json }},
+            "tags": {{ product.tags | json }},
+            "image": {% if product.featured_image %}{{ product.featured_image | image_url: width: 600 | json }}{% else %}null{% endif %},
+            "top": {{ product.metafields.custom.top_notes.value | json }},
+            "heart": {{ product.metafields.custom.heart_notes.value | json }},
+            "base": {{ product.metafields.custom.base_notes.value | json }},
+            "longevity": {{ product.metafields.custom.longevity.value | default: 0 | json }},
+            "sillage": {{ product.metafields.custom.sillage.value | default: 0 | json }},
+            "variants": [
+              {%- for variant in product.variants -%}
+                {%- unless forloop.first -%},{%- endunless -%}
+                {
+                  "id": {{ variant.id }},
+                  "title": {{ variant.title | json }},
+                  "price": {{ variant.price | money | json }},
+                  "compare": {% if variant.compare_at_price > variant.price %}{{ variant.compare_at_price | money | json }}{% else %}null{% endif %},
+                  "available": {{ variant.available | json }}
+                }
+              {%- endfor -%}
+            ]
+          }
+        {%- endfor -%}
+      ]
+    }
+  </script>
+</div>
+
+<script src="{{ 'boutique.js' | asset_url }}" type="module"></script>
+
+{% schema %}
+{
+  "name": "t:general.virtual_boutique",
+  "settings": [
+    {
+      "type": "collection",
+      "id": "collection",
+      "label": "t:labels.collection"
+    }
+  ]
+}
+{% endschema %}
